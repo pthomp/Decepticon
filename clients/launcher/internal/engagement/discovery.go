@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -43,6 +44,21 @@ const scopeDiscoveryBudget = 12 * time.Second
 // discoveryZone picks the queryable zone for passive discovery: the first
 // normalized target that is a plain hostname (bare labels, IPs, CIDRs and
 // globs have no meaningful CT/passive-DNS query).
+// PassiveScopeDiscoveryEnv opts in to live passive scope discovery. The lookup
+// sends the engagement's root domain to crt.sh and HackerTarget, which leaks
+// client target names to third parties, so it is off unless set to
+// 1 / true / on / yes.
+const PassiveScopeDiscoveryEnv = "DECEPTICON_PASSIVE_SCOPE_DISCOVERY"
+
+// PassiveScopeDiscoveryEnabled reports whether the operator opted in.
+func PassiveScopeDiscoveryEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(PassiveScopeDiscoveryEnv))) {
+	case "1", "true", "on", "yes":
+		return true
+	}
+	return false
+}
+
 func discoveryZone(targets []string) string {
 	for _, target := range targets {
 		if isPlainHostname(target) {

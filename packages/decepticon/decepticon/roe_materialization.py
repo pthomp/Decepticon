@@ -15,7 +15,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from decepticon.passive_discovery import Fetcher, expand_targets
+from decepticon.passive_discovery import Fetcher, passive_discovery_enabled, suggest_subdomains
 from decepticon_core.types.roe import build_engagement_roe, split_scope_targets
 from decepticon_core.utils.engagement_scope import is_valid_engagement_label
 
@@ -61,16 +61,15 @@ def materialize_engagement_roe(
     which raises when none can be derived — the caller surfaces that and never
     starts a run (fail-closed). There are no filesystem-path targets: a
     Decepticon engagement scopes network assets, and in-engagement code
-    analysis happens on source the operation itself obtains. Hostname and
-    ``*.``-glob targets are passively enriched with Certificate-Transparency
-    subdomains (crt.sh, bounded and root-filtered, best-effort — discovery
-    failure degrades to the operator-provided targets and never blocks
-    creation). An already-present ``plan/roe.json`` is never overwritten — a
-    reviewed authorization wins.
+    analysis happens on source the operation itself obtains. The enforced
+    scope is exactly what the operator supplied: Certificate-Transparency
+    subdomains are never added to it. When the operator opts in
+    (``DECEPTICON_PASSIVE_SCOPE_DISCOVERY``), CT results are written to
+    ``plan/scope-suggestions.json`` for review instead. An already-present
+    ``plan/roe.json`` is never overwritten — a reviewed authorization wins.
     """
     fragments = split_scope_targets(targets)
-    network = expand_targets(fragments, fetch=fetch)
-    roe = build_engagement_roe(engagement_name, network, out_of_scope or [])
+    roe = build_engagement_roe(engagement_name, fragments, out_of_scope or [])
     plan = engagement_workspace(engagement_name) / "plan"
     plan.mkdir(parents=True, exist_ok=True)
     destination = plan / "roe.json"
@@ -89,3 +88,21 @@ def materialize_engagement_roe(
         except BaseException:
             staged_path.unlink(missing_ok=True)
             raise
+    if passive_discovery_enabled():
+        _write_scope_suggestions(plan, suggest_subdomains(fragments, fetch=fetch))
+
+
+def _write_scope_suggestions(plan: Path, suggestions: dict[str, list[str]]) -> None:
+    """Record CT-discovered hosts for operator review (never enforced)."""
+    if not suggestions:
+        return
+    target = plan / "scope-suggestions.json"
+    if target.is_symlink():
+        log.warning("not writing scope suggestions: %s is a symlink", target)
+        return
+    document = {
+        "source": "crt.sh certificate transparency logs",
+        "status": "NOT IN SCOPE: review, then add approved hosts to the engagement scope",
+        "suggestions": suggestions,
+    }
+    target.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

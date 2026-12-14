@@ -363,6 +363,11 @@ func runStartMode(cmd *cobra.Command, args []string, existingEngagement string, 
 	ui.Println()
 	ui.Info("[3/5] Engagement · select a workspace")
 	var choice engagement.Choice
+	// The picker reads the passive-discovery opt-in from the process env;
+	// carry it over from .env (an explicit shell value wins).
+	if v, ok := env[engagement.PassiveScopeDiscoveryEnv]; ok && os.Getenv(engagement.PassiveScopeDiscoveryEnv) == "" {
+		_ = os.Setenv(engagement.PassiveScopeDiscoveryEnv, v)
+	}
 	if existingEngagement == "" {
 		// Pass the stack-postgres DSN so the picker can reuse the asset
 		// inventory (best-effort — unavailable on a first run before the
