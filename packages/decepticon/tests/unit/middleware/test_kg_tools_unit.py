@@ -205,7 +205,7 @@ def test_kg_ingest_returns_error_when_engagement_unset() -> None:
     [_, kg_ingest] = build_kg_tools(store)
     out_msg = _call(
         kg_ingest,
-        {"scanner_kind": "nmap_xml", "path": "/tmp/whatever.xml"},
+        {"scanner_kind": "nmap_xml", "path": "/workspace/whatever.xml"},
         state={},
     )
     payload = json.loads(out_msg.content)
@@ -218,7 +218,7 @@ def test_kg_ingest_unknown_scanner_returns_dispatcher_error() -> None:
     [_, kg_ingest] = build_kg_tools(store)
     out_msg = _call(
         kg_ingest,
-        {"scanner_kind": "made_up", "path": "/tmp/whatever"},
+        {"scanner_kind": "made_up", "path": "/workspace/whatever"},
         state={"kg_engagement": "acme"},
     )
     payload = json.loads(out_msg.content)

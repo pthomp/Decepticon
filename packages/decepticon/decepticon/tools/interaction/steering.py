@@ -1,7 +1,7 @@
 """Operator steering tools — send, list, and acknowledge mid-run guidance.
 
-``send_operator_guidance`` writes a JSONL entry to the engagement's
-``guidance/inbox.jsonl`` so :class:`OperatorSteeringMiddleware` can inject it
+``send_operator_guidance`` writes a JSONL entry to
+``$DECEPTICON_GUIDANCE_DIR/inbox.jsonl`` so :class:`OperatorSteeringMiddleware` can inject it
 into agent context on the next turn.
 
 ``list_operator_guidance`` peeks at the inbox without consuming messages —
@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import tool
+
+from decepticon.guidance_paths import GUIDANCE_DIR_ENV, guidance_dir
 
 log = logging.getLogger(__name__)
 
@@ -41,10 +42,7 @@ _VALID_PRIORITIES = frozenset({"low", "normal", "high", "critical"})
 
 
 def _guidance_dir() -> Path | None:
-    ws = os.environ.get("DECEPTICON_WORKSPACE_PATH")
-    if not ws:
-        return None
-    return Path(ws) / "guidance"
+    return guidance_dir()
 
 
 def _inbox_path() -> Path | None:
@@ -75,7 +73,7 @@ def send_operator_guidance(
     """
     inbox = _inbox_path()
     if inbox is None:
-        return "ERROR: DECEPTICON_WORKSPACE_PATH not set — cannot write guidance."
+        return f"ERROR: {GUIDANCE_DIR_ENV} is not set to a directory outside the workspace — cannot write guidance."
 
     if kind not in _VALID_KINDS:
         return f"ERROR: invalid kind {kind!r} — must be one of {sorted(_VALID_KINDS)}"
@@ -162,7 +160,7 @@ def acknowledge_guidance(
     """
     archive = _archive_path()
     if archive is None:
-        return "ERROR: DECEPTICON_WORKSPACE_PATH not set — cannot write acknowledgment."
+        return f"ERROR: {GUIDANCE_DIR_ENV} is not set to a directory outside the workspace — cannot write acknowledgment."
 
     ack: dict[str, Any] = {
         "type": "acknowledgment",

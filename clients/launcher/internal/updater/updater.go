@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -39,6 +40,48 @@ const (
 // APIBaseURL is a var (not const) so tests can point release fetches at
 // an httptest server.
 var APIBaseURL = "https://api.github.com/repos/" + Repo
+
+// AllowUnverifiedEnv opts in to downloading config files without a
+// release checksum manifest. Only branch-tracking development installs
+// (DECEPTICON_BRANCH) need it: a branch has no release to pin against. It
+// never applies to the launcher binary, which is always verified.
+const AllowUnverifiedEnv = "DECEPTICON_ALLOW_UNVERIFIED_SYNC"
+
+// allowUnverifiedSync reports whether the operator opted in, from the
+// process environment or the install's .env.
+func allowUnverifiedSync() bool {
+	value := os.Getenv(AllowUnverifiedEnv)
+	if value == "" && config.EnvExists() {
+		if env, err := config.LoadEnv(config.EnvPath()); err == nil {
+			value = env[AllowUnverifiedEnv]
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "on", "yes":
+		return true
+	}
+	return false
+}
+
+// FetchReleaseByTag returns the published release for tag (e.g. "v1.2.3"),
+// so callers that only know the installed version can still verify
+// against that release's checksum manifests.
+func FetchReleaseByTag(tag string) (*Release, error) {
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(APIBaseURL + "/releases/tags/" + url.PathEscape(tag))
+	if err != nil {
+		return nil, fmt.Errorf("fetch release %s: %w", tag, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fetch release %s: GitHub API returned %d", tag, resp.StatusCode)
+	}
+	var release Release
+	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
+		return nil, fmt.Errorf("decode release %s: %w", tag, err)
+	}
+	return &release, nil
+}
 
 // executableFn is a var so tests can redirect binary writes to a temp dir
 // instead of overwriting the test binary itself. Matches the isWSLFn /
@@ -335,16 +378,15 @@ func parseUint(s string) (int, bool) {
 
 // SyncConfigFiles downloads updated docker-compose.yml and litellm.yaml.
 //
-// When “release“ is non-nil AND the release exposes a
-// “config-checksums.txt“ asset, every downloaded file is verified
-// against the manifest before being written to the install dir.
+// Every downloaded file is verified against the release's
+// “config-checksums.txt“ before it is written to the install dir.
 // raw.githubusercontent.com (where the config files live) is served
 // from GitHub's CDN; the release asset is the authoritative integrity
-// pin for the same tag.
+// pin for the same tag. A release without the manifest is refused.
 //
-// Branch-tracking installs (DECEPTICON_BRANCH set in .env, no release
-// asset available) fall back to the legacy download-without-verify
-// behavior with a warning. “release == nil“ exists for this path.
+// Branch-tracking installs (DECEPTICON_BRANCH, “release == nil“) have no
+// manifest. They are refused unless the operator sets
+// DECEPTICON_ALLOW_UNVERIFIED_SYNC=1.
 func SyncConfigFiles(branch string, release *Release) error {
 	home := config.DecepticonHome()
 	files := map[string]string{
@@ -360,9 +402,19 @@ func SyncConfigFiles(branch string, release *Release) error {
 
 	client := &http.Client{Timeout: 30 * time.Second}
 
-	manifest, err := fetchManifest(client, release, ConfigManifestAsset)
-	if err != nil {
-		return err
+	var manifest map[string]string
+	if release == nil {
+		if !allowUnverifiedSync() {
+			return fmt.Errorf("no release to verify %q against; refusing unverified config download "+
+				"(set %s=1 to accept unverified files from a branch)", branch, AllowUnverifiedEnv)
+		}
+		ui.Warning(fmt.Sprintf("%s=1: downloading config from %q WITHOUT checksum verification.",
+			AllowUnverifiedEnv, branch))
+	} else {
+		var err error
+		if manifest, err = fetchManifest(client, release, ConfigManifestAsset); err != nil {
+			return err
+		}
 	}
 
 	for src, dst := range files {
@@ -387,23 +439,17 @@ func SyncConfigFiles(branch string, release *Release) error {
 
 // fetchManifest downloads a sha256sum-format manifest asset from the
 // given release and returns it as a map of "manifest path → hex digest".
-// Returns (nil, nil) when “release“ is nil OR the asset is absent
-// (branch-tracking installs and pre-1.0.27 releases respectively); the
-// caller treats that as legacy mode and skips per-file verification.
+// A nil release, a missing asset or an empty manifest is an error: the
+// updater fails closed rather than installing unverified files.
 func fetchManifest(client *http.Client, release *Release, assetName string) (map[string]string, error) {
 	if release == nil {
-		ui.Warning("No release pinned for sync — skipping checksum verification (branch mode).")
-		return nil, nil
+		return nil, fmt.Errorf("no release to fetch %s from", assetName)
 	}
-	url := assetURL(release, assetName)
-	if url == "" {
-		ui.Warning(fmt.Sprintf(
-			"%s missing from release %s — skipping checksum verification (pre-1.0.27 release).",
-			assetName, release.TagName,
-		))
-		return nil, nil
+	manifestURL := assetURL(release, assetName)
+	if manifestURL == "" {
+		return nil, fmt.Errorf("release %s has no %s; refusing to install unverified files", release.TagName, assetName)
 	}
-	resp, err := client.Get(url)
+	resp, err := client.Get(manifestURL)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", assetName, err)
 	}
@@ -411,7 +457,14 @@ func fetchManifest(client *http.Client, release *Release, assetName string) (map
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download %s: HTTP %d", assetName, resp.StatusCode)
 	}
-	return parseChecksumManifest(resp.Body)
+	manifest, err := parseChecksumManifest(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if len(manifest) == 0 {
+		return nil, fmt.Errorf("%s in release %s is empty", assetName, release.TagName)
+	}
+	return manifest, nil
 }
 
 // parseChecksumManifest reads sha256sum format ("<hex>  <path>" or
@@ -549,9 +602,8 @@ func replaceExecutable(tmpPath, execPath string) error {
 // SelfUpdate downloads and replaces the current binary. The download is
 // verified against “checksums.txt“ (GoReleaser-produced) before the
 // executable swap — a tampered binary on the GitHub CDN never reaches
-// disk in the executable path. Releases that predate checksum
-// verification (no “checksums.txt“ asset) emit a warning and fall
-// back to the legacy unverified replace.
+// disk in the executable path. A release without “checksums.txt“ is
+// refused.
 func SelfUpdate(release *Release) error {
 	assetName := fmt.Sprintf("decepticon-%s-%s", runtime.GOOS, runtime.GOARCH)
 
@@ -594,20 +646,16 @@ func SelfUpdate(release *Release) error {
 	}
 	tmp.Close()
 
-	// Verify the downloaded binary before swapping it into place. If the
-	// release predates checksum publishing (pre-1.0.27) fetchManifest
-	// returns (nil, nil) and we skip with a warning — that keeps existing
-	// upgrade paths working while the new check rolls out.
+	// Verify the downloaded binary before swapping it into place. There is
+	// no unverified fallback.
 	manifest, err := fetchManifest(client, release, BinaryChecksumsAsset)
 	if err != nil {
 		os.Remove(tmpPath)
 		return fmt.Errorf("fetch binary checksums: %w", err)
 	}
-	if manifest != nil {
-		if err := verifyAgainstManifest(tmpPath, assetName, manifest); err != nil {
-			os.Remove(tmpPath)
-			return fmt.Errorf("verify binary: %w", err)
-		}
+	if err := verifyAgainstManifest(tmpPath, assetName, manifest); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("verify binary: %w", err)
 	}
 
 	// Verification passed — make the binary executable before renaming.
@@ -661,26 +709,26 @@ func NotifyIfUpdateAvailable(currentVersion string, ch Channel) bool {
 // “ref“ is the git ref used for “SyncConfigFiles“ — “release.TagName“
 // for tagged releases, or a branch name for development tracking.
 //
-// Errors from individual steps are surfaced as warnings via ui rather
-// than propagated, so a transient image-pull failure does not abort the
-// otherwise-completed binary update. The caller is responsible for
-// surfacing the final state.
+// A config sync failure (including a failed checksum) aborts the update
+// before anything else changes, so the install never mixes verified and
+// unverified files. An image-pull failure is only a warning, so a
+// transient registry error does not abort the binary update. The caller
+// is responsible for surfacing the final state.
 func ApplyUpdate(release *Release, ref string) error {
 	if release == nil {
 		return fmt.Errorf("nil release")
 	}
 
 	ui.Info("Syncing configuration files...")
-	// Pass release through so SyncConfigFiles can verify against the
-	// release-pinned manifest when we're tracking a tag. Branch-mode
-	// (ref differs from release.TagName) gets nil so verification is
-	// skipped with a warning instead of failing.
+	// Pass release through so SyncConfigFiles verifies against the
+	// release-pinned manifest. Branch mode (ref differs from the tag) has
+	// no manifest and is refused unless DECEPTICON_ALLOW_UNVERIFIED_SYNC=1.
 	syncRelease := release
 	if ref != release.TagName && ref != strings.TrimPrefix(release.TagName, "v") {
 		syncRelease = nil
 	}
 	if err := SyncConfigFiles(ref, syncRelease); err != nil {
-		ui.Warning("Config sync: " + err.Error())
+		return fmt.Errorf("config sync: %w", err)
 	}
 
 	c := compose.New()

@@ -20,7 +20,5 @@ def _roe_hermetic(
     the real ``~/.decepticon`` workspace.
     """
     monkeypatch.setenv("DECEPTICON_ENGAGEMENT_WORKSPACE", str(tmp_path))
-    monkeypatch.setattr(
-        "decepticon.roe_materialization.expand_targets",
-        lambda targets, **_: list(targets),
-    )
+    # Passive CT discovery is opt-in; keep it off so tests never hit crt.sh.
+    monkeypatch.delenv("DECEPTICON_PASSIVE_SCOPE_DISCOVERY", raising=False)

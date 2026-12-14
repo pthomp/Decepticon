@@ -22,6 +22,7 @@ from zipfile import BadZipFile
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.ad.adcs import analyze_adcs_templates
 from decepticon.tools.ad.adcs_post import synthesise_adcs_post as _synthesise_adcs_post
 from decepticon.tools.ad.bh_tools import BHCE_TOOLS
@@ -72,6 +73,7 @@ def _resolve_engagement() -> str:
 
 
 @tool
+@confine_paths("path")
 def bh_ingest_zip(path: str) -> str:
     """Deprecated. Use ``bhce_ingest_zip`` instead.
 
@@ -90,6 +92,7 @@ def bh_ingest_zip(path: str) -> str:
 
 
 @tool
+@confine_paths("path")
 def bh_ingest_json(path: str, type_hint: str = "") -> str:
     """Deprecated. Pack the JSON into a ZIP and call ``bhce_ingest_zip``.
 

@@ -2,6 +2,14 @@
 # Preserve legacy host workspace permissions only for the root-run service.
 if [ "$(id -u)" -eq 0 ]; then
     chmod -R 777 /workspace 2>/dev/null || true
+    # Files stay world-writable so the non-root host user can manage what
+    # root tools create, but other local users must not reach them (RoE,
+    # evidence, loot). Close the top directory to "other" when the host user
+    # owns it; a root-owned top directory (created by docker) keeps the
+    # legacy mode, or the host user would be locked out.
+    if [ "$(stat -c %u /workspace 2>/dev/null || echo 0)" != "0" ]; then
+        chmod o-rwx /workspace 2>/dev/null || true
+    fi
     umask 0000
 else
     export HOME=/workspace

@@ -55,21 +55,48 @@ def test_never_overwrites_existing_roe(workspace: Path) -> None:
     assert destination.read_text() == '{"reviewed": true}'
 
 
-def test_passive_discovery_enriches_in_scope(workspace: Path) -> None:
-    materialize_engagement_roe("eng4", ["elice.io"], fetch=_static_ct(["app.elice.io", "evil.com"]))
+def test_ct_discovery_is_off_by_default(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lookup sends the client's domain to crt.sh, so nothing runs unless opted in."""
+    monkeypatch.delenv("DECEPTICON_PASSIVE_SCOPE_DISCOVERY", raising=False)
+    calls: list[str] = []
+
+    def spy(url: str) -> str:
+        calls.append(url)
+        return "[]"
+
+    materialize_engagement_roe("eng4", ["elice.io"], fetch=spy)
+    assert calls == []
     roe = json.loads(_roe_path(workspace).read_text())
-    assert roe["machine_enforcement"]["in_scope"] == ["elice.io", "app.elice.io"]
+    assert roe["machine_enforcement"]["in_scope"] == ["elice.io"]
+    assert not (_roe_path(workspace).parent / "scope-suggestions.json").exists()
 
 
-def test_wildcard_target_keeps_only_one_label_discovery(workspace: Path) -> None:
+def test_ct_results_are_suggested_never_enforced(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DECEPTICON_PASSIVE_SCOPE_DISCOVERY", "1")
+    materialize_engagement_roe("eng4", ["elice.io"], fetch=_static_ct(["app.elice.io", "evil.com"]))
+    plan = _roe_path(workspace).parent
+    roe = json.loads((plan / "roe.json").read_text())
+    assert roe["machine_enforcement"]["in_scope"] == ["elice.io"]
+    suggestions = json.loads((plan / "scope-suggestions.json").read_text())
+    assert suggestions["suggestions"] == {"elice.io": ["app.elice.io"]}
+    assert "NOT IN SCOPE" in suggestions["status"]
+
+
+def test_wildcard_target_suggests_only_uncovered_hosts(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DECEPTICON_PASSIVE_SCOPE_DISCOVERY", "true")
     materialize_engagement_roe(
         "eng5", ["*.elice.io"], fetch=_static_ct(["app.elice.io", "deep.app.elice.io", "elice.io"])
     )
-    roe = json.loads(_roe_path(workspace).read_text())
-    assert roe["machine_enforcement"]["in_scope"] == [
-        "*.elice.io",
-        "app.elice.io",
-    ]
+    plan = _roe_path(workspace).parent
+    roe = json.loads((plan / "roe.json").read_text())
+    assert roe["machine_enforcement"]["in_scope"] == ["*.elice.io"]
+    # app.elice.io is already covered by the one-label glob; the rest are suggestions.
+    suggestions = json.loads((plan / "scope-suggestions.json").read_text())["suggestions"]
+    assert suggestions == {"elice.io": ["deep.app.elice.io", "elice.io"]}
 
 
 def test_path_target_is_rejected_by_core_normalization(workspace: Path) -> None:

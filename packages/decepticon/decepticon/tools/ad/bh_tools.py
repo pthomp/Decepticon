@@ -22,6 +22,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.ad.bhce_client import (
     BHCEClient,
     BHCEConfigError,
@@ -137,6 +138,7 @@ _UPLOAD_POLL_TIMEOUT_SECONDS = 600.0
 
 
 @tool
+@confine_paths("path")
 def bhce_ingest_zip(path: str) -> str:
     """Ingest a SharpHound collection ZIP via BHCE's file-upload flow.
 

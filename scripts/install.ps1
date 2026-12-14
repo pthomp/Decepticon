@@ -137,11 +137,25 @@ function Main {
             exit 1
         }
         Write-Info 'Verifying configuration files against release manifest...'
+        $listed = @{}
         foreach ($line in Get-Content $manifestPath) {
             $parts = $line -split '\s+', 2 | Where-Object { $_ }
             if ($parts.Count -ne 2) { continue }
-            $target = Join-Path $installDir ($parts[1].Trim())
-            if (Test-Path $target) { Assert-Sha256 $target $parts[0].Trim() $parts[1].Trim() }
+            $rel = $parts[1].Trim().TrimStart('*')
+            $listed[$rel] = $true
+            $target = Join-Path $installDir $rel
+            if (-not (Test-Path $target)) {
+                Write-Err "Manifest lists $rel but the file is missing under $installDir."
+                exit 1
+            }
+            Assert-Sha256 $target $parts[0].Trim() $rel
+        }
+        # Every file the installer downloads must be covered by the manifest.
+        foreach ($required in @('docker-compose.yml', 'config/litellm.yaml')) {
+            if (-not $listed.ContainsKey($required)) {
+                Write-Err "Release manifest has no checksum for $required - refusing to install."
+                exit 1
+            }
         }
         Remove-Item $manifestPath -ErrorAction SilentlyContinue
     }

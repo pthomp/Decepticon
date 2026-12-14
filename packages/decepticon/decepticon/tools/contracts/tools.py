@@ -8,6 +8,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.contracts.foundry import (
     generate_access_control_test,
     generate_flashloan_test,
@@ -51,6 +52,7 @@ def solidity_scan(source: str) -> str:
 
 
 @tool
+@confine_paths("path")
 def solidity_scan_file(path: str) -> str:
     """Read a .sol file from disk and run the pattern scanner."""
     try:
@@ -64,6 +66,7 @@ def solidity_scan_file(path: str) -> str:
 
 
 @tool
+@confine_paths("path")
 def slither_ingest(path: str) -> str:
     """Ingest a Slither ``--json -`` output file into the engagement KG.
 

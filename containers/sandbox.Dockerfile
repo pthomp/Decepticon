@@ -274,10 +274,12 @@ RUN echo "set-option -g history-limit 20000" > /root/.tmux.conf
 # left out so the sandbox image doesn't bloat for the >95% of users
 # who never enable the daemon.
 # Preserve apt-owned packages without RECORD metadata, as in the web-engine layer below.
+# Hash-locked (containers/requirements/, regenerate with
+# scripts/lock-container-requirements.sh): a changed or substituted PyPI file
+# fails the build.
+COPY containers/requirements/sandbox-daemon.txt /tmp/requirements/sandbox-daemon.txt
 RUN pip3 install --break-system-packages --no-cache-dir --ignore-installed \
-    "fastapi>=0.115.0" \
-    "uvicorn>=0.30.0" \
-    "deepagents>=0.5.0"
+    --require-hashes -r /tmp/requirements/sandbox-daemon.txt
 
 # ── Open-web acquisition engine (insane-search port, ADR-0010) ───────
 # decepticon_sandbox/web runs here, inside the dedicated OpenShell web
@@ -295,14 +297,10 @@ RUN pip3 install --break-system-packages --no-cache-dir --ignore-installed \
 # uninstall-no-record-file. Image builds install everything fresh anyway, so
 # ignoring the distro-installed copies is safe and keeps the layer
 # base-image-drift-proof (the v2.1.0 release build failed on this).
+COPY containers/requirements/sandbox-web.txt /tmp/requirements/sandbox-web.txt
 RUN pip3 install --break-system-packages --no-cache-dir --ignore-installed \
-    "curl_cffi==0.15.0" \
-    "beautifulsoup4>=4.12.0" \
-    "publicsuffixlist==1.1.2.20261204" \
-    "pyyaml>=6.0.0" \
-    "yt-dlp>=2025.1.1" \
-    "typing-extensions>=4.0.0" \
-    "playwright>=1.48.0"
+    --require-hashes -r /tmp/requirements/sandbox-web.txt \
+    && rm -rf /tmp/requirements
 
 # Playwright browser tier — the engine's last escalation rung for JS/WAF
 # challenges (Cloudflare Turnstile, Akamai, DataDome) that the curl_cffi grid
@@ -350,7 +348,9 @@ ENV INSANE_CHROMIUM_PATH=/usr/bin/chromium
 ARG INSTALL_REVERSING=false
 ARG GHIDRA_VERSION=12.1
 ARG GHIDRA_BUILD_DATE=20260513
-ARG GHIDRA_SHA256=""
+# SHA-256 published on the Ghidra_12.1_build release page; verified against a
+# fresh download on 2026-12-13. The check is mandatory.
+ARG GHIDRA_SHA256=aa5cbcbbf48f41ca185fce900e19592f1ade4cd5994eb6e0ede468dac8a6f302
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked,id=sandbox-apt-cache \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked,id=sandbox-apt-lists \
     if [ "$INSTALL_REVERSING" = "true" ]; then \
@@ -362,9 +362,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked,id=sandbox-apt-cache
             unzip && \
         curl -fsSL -o /tmp/ghidra.zip \
             "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_${GHIDRA_BUILD_DATE}.zip" && \
-        if [ -n "$GHIDRA_SHA256" ]; then \
-            echo "$GHIDRA_SHA256  /tmp/ghidra.zip" | sha256sum -c - ; \
-        fi && \
+        test -n "$GHIDRA_SHA256" && \
+        echo "$GHIDRA_SHA256  /tmp/ghidra.zip" | sha256sum -c - && \
         unzip -q /tmp/ghidra.zip -d /opt && \
         mv "/opt/ghidra_${GHIDRA_VERSION}_PUBLIC" /opt/ghidra && \
         rm /tmp/ghidra.zip ; \
@@ -393,8 +392,10 @@ RUN python3 -c "import pathlib, sysconfig; pathlib.Path(sysconfig.get_paths()['p
 # stealth plugin's full nested evasion tree (incl. user-preferences) resolves —
 # a global install + NODE_PATH does not. The executor shells `node` here, so node
 # resolves require() from templates/node_modules.
+# npm ci installs exactly package-lock.json and checks every tarball's
+# integrity hash; it fails instead of resolving new versions.
 RUN cd /usr/local/lib/decepticon-sandbox/decepticon_sandbox/web/templates \
-    && npm install --no-fund --no-audit --omit=optional \
+    && npm ci --no-fund --no-audit --omit=optional \
     && npm cache clean --force
 
 RUN mkdir -p /workspace \

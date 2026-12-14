@@ -13,6 +13,12 @@ ENV JAVA_HOME=/opt/java/openjdk \
 ARG GHIDRA_URL=https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip
 ARG GHIDRA_SHA256=ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db
 
+# Hash-locked installs: fastmcp and its tree from containers/requirements/
+# rea-service.txt; rea-agents and every transitive npm package from
+# containers/rea/package-lock.json (npm ci checks each tarball's sha512; the
+# rea-agents entry is the same digest this file used to check by hand).
+COPY containers/requirements/rea-service.txt /tmp/rea-service.txt
+COPY containers/rea/package.json containers/rea/package-lock.json /opt/rea/
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl procps python3 python3-pip python3-venv unzip \
@@ -21,13 +27,11 @@ RUN apt-get update \
     && unzip -q /tmp/ghidra.zip -d /opt \
     && mv /opt/ghidra_12.1.4_PUBLIC /opt/ghidra \
     && python3 -m venv /opt/rea-service-venv \
-    && /opt/rea-service-venv/bin/pip install --no-cache-dir 'fastmcp==4.0.11' \
-    && mkdir -p /opt/rea /workspace \
+    && /opt/rea-service-venv/bin/pip install --no-cache-dir --require-hashes -r /tmp/rea-service.txt \
+    && mkdir -p /workspace \
     && cd /opt/rea \
-    && npm pack rea-agents@6.3.0 --silent \
-    && node -e 'const fs=require("node:fs");const crypto=require("node:crypto");const digest=crypto.createHash("sha512").update(fs.readFileSync("rea-agents-6.3.0.tgz")).digest("base64");if(digest!=="1l3L22PYqlzW70I2Z8fVjWufdBp8lN5dwXSiBERLKPP7pybiFSHeCD8LnXfAoilYkmSQe1NfRgOrbIr9ujkOfQ==")process.exit(1)' \
-    && npm install --prefix /opt/rea --ignore-scripts --omit=dev /opt/rea/rea-agents-6.3.0.tgz \
-    && rm /opt/rea/rea-agents-6.3.0.tgz /tmp/ghidra.zip \
+    && npm ci --ignore-scripts --omit=dev --no-fund --no-audit \
+    && rm /tmp/ghidra.zip /tmp/rea-service.txt \
     && test "$(node -p 'require("/opt/rea/node_modules/rea-agents/package.json").version')" = 6.3.0 \
     && test "$(grep '^application.version=' /opt/ghidra/Ghidra/application.properties)" = 'application.version=12.1.4' \
     && rm -rf /var/lib/apt/lists/*

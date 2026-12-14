@@ -1,0 +1,3 @@
+# Extra packages added to the LiteLLM base image (containers/litellm.Dockerfile).
+xxhash
+PyYAML==6.0.3

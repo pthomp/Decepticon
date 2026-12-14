@@ -29,6 +29,7 @@ from typing import Any
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.research._state import _json, graph_transaction
 from decepticon_core.types.kg import Edge, EdgeKind, KnowledgeGraph, Node, NodeKind
 
@@ -203,6 +204,7 @@ def _scan_and_record(
 
 
 @tool
+@confine_paths("workspace_path", "rules_path")
 def blue_cell_scan(
     workspace_path: str = "",
     rules_path: str = "",

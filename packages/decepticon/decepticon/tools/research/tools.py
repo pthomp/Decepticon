@@ -75,6 +75,7 @@ log = get_logger("research.tools")
 # ``_load`` / ``_save`` / ``_json`` are compatibility wrappers in
 # ``_state.py`` that route through the Neo4j store. All 40+ call sites
 # in this file use them unchanged.
+from decepticon.tools._confine import confine_paths  # noqa: E402
 from decepticon.tools.research._state import (  # noqa: E402
     _json,
     _kg_backend_name,
@@ -718,6 +719,7 @@ async def cve_by_package(package: str, version: str, ecosystem: str = "PyPI") ->
 
 
 @tool
+@confine_paths("path")
 async def cve_enrich_dependencies(path: str, limit: int = 100, min_score: float = 7.0) -> str:
     """Parse a lockfile/manifest and enrich the graph with ranked CVE findings.
 
@@ -867,6 +869,7 @@ async def cve_enrich_dependencies(path: str, limit: int = 100, min_score: float 
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_sarif(path: str, scanner_hint: str = "") -> str:
     """Ingest a SARIF report (semgrep, bandit, gitleaks, trivy, codeql) into the graph.
 
@@ -900,6 +903,7 @@ def kg_ingest_sarif(path: str, scanner_hint: str = "") -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_nmap_xml(path: str, scanner_hint: str = "nmap") -> str:
     """Ingest Nmap XML output into the knowledge graph.
 
@@ -1045,6 +1049,7 @@ def kg_ingest_nmap_xml(path: str, scanner_hint: str = "nmap") -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_nuclei_jsonl(path: str, scanner_hint: str = "nuclei") -> str:
     """Ingest Nuclei JSONL output into the knowledge graph.
 
@@ -1148,6 +1153,7 @@ def kg_ingest_nuclei_jsonl(path: str, scanner_hint: str = "nuclei") -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_subfinder(path: str, root_domain: str = "") -> str:
     """Ingest subfinder plaintext output (one subdomain per line).
 
@@ -1206,6 +1212,7 @@ def kg_ingest_subfinder(path: str, root_domain: str = "") -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_httpx_jsonl(path: str, scanner_hint: str = "httpx") -> str:
     """Ingest httpx JSONL output into host/service/entrypoint graph nodes."""
     p = Path(path)
@@ -1573,6 +1580,7 @@ def kg_analyze_cookie_value(
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_scan_solidity(
     path: str, min_severity: str = "low", scanner_hint: str = "solidity-patterns"
 ) -> str:
@@ -1648,6 +1656,7 @@ def kg_scan_solidity(
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_slither(path: str) -> str:
     """Ingest Slither JSON output into the engagement KG.
 
@@ -1674,6 +1683,7 @@ def kg_ingest_slither(path: str) -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_triage_binary(path: str, max_strings: int = 400) -> str:
     """Triage a binary for exploit-relevant signals and persist graph entities."""
     binary_path = Path(path)
@@ -2092,6 +2102,7 @@ async def validate_finding(
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_dnsx(path: str) -> str:
     """Ingest dnsx JSONL output (one resolution record per line).
 
@@ -2167,6 +2178,7 @@ def kg_ingest_dnsx(path: str) -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_katana(path: str) -> str:
     """Ingest katana JSONL crawl output as URL / entrypoint nodes."""
     p = Path(path)
@@ -2232,6 +2244,7 @@ def kg_ingest_katana(path: str) -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_masscan(path: str) -> str:
     """Ingest masscan JSON output into host + service nodes.
 
@@ -2311,6 +2324,7 @@ def kg_ingest_masscan(path: str) -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_ffuf(path: str) -> str:
     """Ingest ffuf JSON output as URL nodes anchored to a host.
 
@@ -2391,6 +2405,7 @@ def kg_ingest_ffuf(path: str) -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_testssl(path: str, target: str = "") -> str:
     """Ingest testssl.sh JSON output as TLS vulnerability nodes.
 
@@ -2498,6 +2513,7 @@ def kg_ingest_testssl(path: str, target: str = "") -> str:
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_crackmapexec(path: str, protocol: str = "smb", target: str = "") -> str:
     """Ingest a crackmapexec / netexec log file as credential leads.
 
@@ -2563,6 +2579,7 @@ def kg_ingest_crackmapexec(path: str, protocol: str = "smb", target: str = "") -
 
 @tool
 @kg_degrades
+@confine_paths("path")
 def kg_ingest_asrep_hashes(path: str, domain: str = "") -> str:
     """Ingest an ``impacket-GetNPUsers`` output file as credential leads.
 

@@ -319,15 +319,21 @@ impl SpecialistEnvironment {
     }
 }
 
+/// Claude prompt-compat rewriting is opt-in (fork policy): it targets the
+/// provider's refusal classifier and claims authorization was "verified
+/// upstream", which can breach the provider's usage policies on the
+/// operator's own account. Enabled only for `1` / `true` / `on` / `yes`.
 fn claude_compat_enabled() -> bool {
-    !std::env::var("DECEPTICON_CLAUDE4_COMPAT")
-        .ok()
-        .is_some_and(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "0" | "false" | "off" | "no"
-            )
-        })
+    claude_compat_opted_in(std::env::var("DECEPTICON_CLAUDE4_COMPAT").ok().as_deref())
+}
+
+fn claude_compat_opted_in(value: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "on" | "yes"
+        )
+    })
 }
 
 fn system_prompt(model_name: &str) -> Result<String, String> {
@@ -690,6 +696,17 @@ mod tests {
     fn write_bundle(dir: &std::path::Path, names: &[&str]) {
         for name in names {
             std::fs::write(dir.join(name), format!("PEM {name}")).expect("bundle file");
+        }
+    }
+
+    #[test]
+    fn claude_compat_is_opt_in() {
+        assert!(!super::claude_compat_opted_in(None));
+        for off in ["", "0", "false", "off", "no", "maybe"] {
+            assert!(!super::claude_compat_opted_in(Some(off)), "{off}");
+        }
+        for on in ["1", "true", "ON", " yes "] {
+            assert!(super::claude_compat_opted_in(Some(on)), "{on}");
         }
     }
 

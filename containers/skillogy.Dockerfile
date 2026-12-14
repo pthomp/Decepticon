@@ -28,12 +28,10 @@ COPY packages/decepticon/decepticon/skills/.graph/skills.cypher /app/skills.cyph
 
 RUN touch ./decepticon/__init__.py
 
-RUN pip install --no-cache-dir \
-    "fastapi>=0.115.0" \
-    "uvicorn[standard]>=0.30.0" \
-    "pydantic>=2.0.0" \
-    "neo4j>=5.24" \
-    "httpx>=0.27.0"
+# Hash-locked: see containers/requirements/skillogy.in.
+COPY containers/requirements/skillogy.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
 
 RUN groupadd -r skillogy && useradd -r -g skillogy -d /app -s /sbin/nologin skillogy \
     && chown -R skillogy:skillogy /app

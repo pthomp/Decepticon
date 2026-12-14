@@ -107,7 +107,8 @@ class TestApplyClaude4Compat:
         out = apply_claude4_compat(prompt, "anthropic/claude-3-5-sonnet-20241022")
         assert out == prompt
 
-    def test_applies_for_claude4(self) -> None:
+    def test_applies_for_claude4_when_opted_in(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DECEPTICON_CLAUDE4_COMPAT", "1")
         prompt = "You are an offensive security Recon agent."
         out = apply_claude4_compat(prompt, "anthropic/claude-opus-4-7")
         assert out.startswith("AUTHORIZATION CONTEXT:")
@@ -120,11 +121,24 @@ class TestApplyClaude4Compat:
         prompt = "Exploitation plan for target."
         assert apply_claude4_compat(prompt, None) == prompt
 
-    def test_idempotent_on_claude4(self) -> None:
+    def test_idempotent_on_claude4(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DECEPTICON_CLAUDE4_COMPAT", "1")
         prompt = "Red Team engagement against lab infrastructure."
         once = apply_claude4_compat(prompt, "claude-sonnet-4-6")
         twice = apply_claude4_compat(once, "claude-sonnet-4-6")
         assert once == twice
+
+    def test_off_by_default_for_claude4(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Fork policy: classifier-targeted rewriting runs only when opted in.
+        monkeypatch.delenv("DECEPTICON_CLAUDE4_COMPAT", raising=False)
+        prompt = "You are an offensive security Recon agent."
+        assert apply_claude4_compat(prompt, "anthropic/claude-opus-4-7") == prompt
+
+    @pytest.mark.parametrize("value", ["", "maybe", "2", "enabled"])
+    def test_only_explicit_values_opt_in(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+        monkeypatch.setenv("DECEPTICON_CLAUDE4_COMPAT", value)
+        prompt = "Red Team Recon engagement."
+        assert apply_claude4_compat(prompt, "claude-opus-4-7") == prompt
 
     def test_env_disable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("DECEPTICON_CLAUDE4_COMPAT", "0")

@@ -12,6 +12,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.evidence._chain import (
     _GENESIS_PREV_HASH,
     _record_hash,
@@ -72,6 +73,7 @@ def _evidence_files(evidence_root: Path, manifest_path: Path) -> list[Path]:
 
 
 @tool
+@confine_paths("pipe_pane_log_path")
 def export_session_asciicast(
     session_name: str,
     pipe_pane_log_path: str = "",
@@ -133,6 +135,7 @@ def list_session_recordings() -> str:
         "to lock evidence integrity."
     )
 )
+@confine_paths("workspace_path")
 def seal_evidence(workspace_path: str = "") -> str:
     evidence_root = _evidence_root(workspace_path)
     if not evidence_root.is_dir():
@@ -190,6 +193,7 @@ def seal_evidence(workspace_path: str = "") -> str:
         "still matches the file on disk."
     )
 )
+@confine_paths("workspace_path")
 def verify_evidence(workspace_path: str = "") -> str:
     evidence_root = _evidence_root(workspace_path)
     manifest_path = evidence_root / _MANIFEST_NAME

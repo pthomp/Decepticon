@@ -774,13 +774,23 @@ func collectScope(slug, targets, outOfScope, verb string, seed scopeOptions, inv
 		if len(remembered) > 0 {
 			ui.Info(fmt.Sprintf("Reusing %d remembered asset(s) for %s from the inventory.", len(remembered), zone))
 		}
-		ui.Info(fmt.Sprintf("Checking passive scope suggestions (up to %s)...", scopeDiscoveryBudget))
-		discovery := DiscoverScope(zone, scopeDiscoveryBudget)
-		// Remember this run's live finds for future engagements (best-effort).
-		_ = inv.Record(context.Background(), zone, "passive", discovery.Recommended)
+		// Live lookups send the client's domain to crt.sh and HackerTarget, so
+		// they are opt-in (fork policy). Remembered suggestions are local.
+		var discovery ScopeDiscovery
+		if PassiveScopeDiscoveryEnabled() {
+			ui.Info(fmt.Sprintf("Checking passive scope suggestions (up to %s)...", scopeDiscoveryBudget))
+			discovery = DiscoverScope(zone, scopeDiscoveryBudget)
+			// Remember this run's live finds for future engagements (best-effort).
+			_ = inv.Record(context.Background(), zone, "passive", discovery.Recommended)
+		} else {
+			ui.Info("Passive scope discovery is off: the target domain is not sent to crt.sh or HackerTarget. Set " + PassiveScopeDiscoveryEnv + "=1 to look up suggestions.")
+			discovery.Notes = []string{"live lookup disabled"}
+		}
 		// Recommendations = remembered ∪ live finds (deduped, order preserved).
 		recommendations := mergeRecommendations(remembered, discovery.Recommended)
 		switch {
+		case len(recommendations) == 0 && !PassiveScopeDiscoveryEnabled():
+			// Nothing remembered and no lookup: continue with the typed targets.
 		case len(recommendations) > 0 && len(discovery.Notes) > 0:
 			ui.Info(fmt.Sprintf("Some passive sources did not respond: %s. Review the available suggestions or enter scope manually.", strings.Join(discovery.Notes, "; ")))
 		case len(recommendations) == 0:

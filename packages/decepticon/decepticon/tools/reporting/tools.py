@@ -18,6 +18,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.prebuilt import InjectedState
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.reporting.bugcrowd import render_bugcrowd_csv
 from decepticon.tools.reporting.executive import render_executive_summary
 from decepticon.tools.reporting.hackerone import render_hackerone_markdown
@@ -85,6 +86,7 @@ def report_timeline() -> str:
 
 
 @tool
+@confine_paths("output_path")
 def report_sarif(
     engagement_id: str,
     output_path: str,

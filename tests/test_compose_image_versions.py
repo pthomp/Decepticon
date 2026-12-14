@@ -46,7 +46,8 @@ def test_compose_image_versions(tmp_path: Path, version: str, expected: str) -> 
         for image in completed.stdout.splitlines()
         if "/decepticon-" in image and not image.startswith("decepticon-")
     ]
-    assert len(images) == 8
+    # 9 references: sandbox-relay reuses the langgraph image (ADR 0021).
+    assert len(images) == 9
     assert all(image.endswith(f":{expected}") for image in images), images
     # This fork builds its own images; none are pulled from upstream's registry.
     assert all(image.startswith("ghcr.io/pthomp/decepticon-") for image in images), images
