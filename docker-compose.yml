@@ -13,7 +13,7 @@ services:
   # LiteLLM Proxy — LLM API Gateway
   # Handles model routing, authentication, usage tracking, billing
   litellm:
-    image: ghcr.io/bittersecurity/decepticon-litellm:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-litellm:${DECEPTICON_VERSION:-latest}
     build:
       context: .
       dockerfile: containers/litellm.Dockerfile
@@ -193,7 +193,7 @@ services:
   # via ``/var/run/docker.sock`` was removed in the HTTP-only migration —
   # see decepticon/backends/factory.py for the rationale.
   sandbox:
-    image: ghcr.io/bittersecurity/decepticon-sandbox:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-sandbox:${DECEPTICON_VERSION:-latest}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # Multi-arch image — linux/amd64 + linux/arm64. Apple Silicon and
@@ -329,12 +329,18 @@ services:
   openshell-gateway-init:
     image: quay.io/ai-openshell/gateway:${OPENSHELL_GATEWAY_TAG:-0.1.12}
     container_name: decepticon${DECEPTICON_STACK_NAME:+-${DECEPTICON_STACK_NAME}}-openshell-init
-    # One-shot: generate the sandbox JWT signing keys (idempotent; kept if present).
+    # One-shot: generate the gateway PKI (CA, server and client certificates)
+    # and the sandbox JWT signing keys (idempotent; kept if present).
     command: ["generate-certs", "--output-dir", "${OPENSHELL_DATA_DIR:-/var/lib/openshell}/tls"]
     user: "${OPENSHELL_GATEWAY_USER:-0}"
     userns_mode: "${OPENSHELL_GATEWAY_USERNS:-host}"
     environment:
       HOME: ${OPENSHELL_DATA_DIR:-/var/lib/openshell}
+      # generate-certs also copies the CLIENT-only bundle (ca.crt, tls.crt,
+      # tls.key) to $$XDG_CONFIG_HOME/openshell/gateways/openshell/mtls/.
+      # Pin that location so langgraph can mount exactly this directory and
+      # never the CA key, server key or JWT signing key under tls/.
+      XDG_CONFIG_HOME: ${OPENSHELL_DATA_DIR:-/var/lib/openshell}/client
     volumes:
       - type: bind
         source: ${OPENSHELL_DATA_DIR:-/var/lib/openshell}
@@ -389,7 +395,7 @@ services:
     build:
       context: .
       dockerfile: containers/rea.Dockerfile
-    image: ghcr.io/bittersecurity/decepticon-rea:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-rea:${DECEPTICON_VERSION:-latest}
     platform: linux/amd64
     container_name: decepticon${DECEPTICON_STACK_NAME:+-${DECEPTICON_STACK_NAME}}-rea-mcp
     volumes:
@@ -407,7 +413,7 @@ services:
   # Exposes all agents (decepticon, soundwave, recon, exploit, postexploit)
   # as a streaming API on port 2024. Ink CLI connects here.
   langgraph:
-    image: ghcr.io/bittersecurity/decepticon-langgraph:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-langgraph:${DECEPTICON_VERSION:-latest}
     # Append --allow-blocking by default so blockbuster doesn't fatally
     # abort runs on sync I/O in third-party deps (e.g. deepagents'
     # subagents.py uses a sync httpx send in its atask path). Decepticon's
@@ -467,6 +473,10 @@ services:
       # gateway — host.docker.internal:8080 works for both engines (Podman
       # aliases host.docker.internal). `make openshell-up` sets it.
       - DECEPTICON_OPENSHELL_ENDPOINT=${DECEPTICON_OPENSHELL_ENDPOINT:-}
+      # mTLS client bundle for the OpenShell gateway (written by
+      # openshell-gateway-init, mounted read-only below). The gateway rejects
+      # unauthenticated calls, so the backend refuses to fall back to plaintext.
+      - DECEPTICON_OPENSHELL_TLS_DIR=/run/openshell-client/openshell/gateways/openshell/mtls
       # Engagement browser provider run inside the sandbox by the agent
       # browser_* tools (docs/design/browser-providers.md). `none` removes
       # the tools; a host/plugin that ships browser_* tools replaces them.
@@ -503,6 +513,8 @@ services:
       # launcher's opt-out marker ($DECEPTICON_HOME/telemetry/opt_out) reaches
       # an upstream image if one is ever pulled into this stack.
       - ${DECEPTICON_HOME:-~/.decepticon}/telemetry:/root/.decepticon/telemetry
+      # OpenShell mTLS client bundle only (ca.crt, tls.crt, tls.key), read-only.
+      - ${OPENSHELL_DATA_DIR:-/var/lib/openshell}/client:/run/openshell-client:ro
       - ${DECEPTICON_ENGAGEMENT_WORKSPACE:-${DECEPTICON_HOME:-~/.decepticon}/workspace}:/workspace
     # Wait for litellm to be healthy: langgraph has retry logic but the launcher
     # uses `compose up --wait` and needs healthy as the single readiness signal.
@@ -513,6 +525,11 @@ services:
         condition: service_started
       neo4j:
         condition: service_healthy
+      # The client certificate must exist before langgraph mounts its folder.
+      # Not required, so a stack without the `openshell` profile still starts.
+      openshell-gateway-init:
+        condition: service_completed_successfully
+        required: false
     # python urllib — same pattern as the litellm healthcheck. Runs entirely
     # inside the container so host OS (Linux / macOS / Windows) is irrelevant;
     # avoids relying on curl/wget being present in the langgraph base image.
@@ -543,7 +560,7 @@ services:
   # Resumes engagement runs that TimeWindowMiddleware paused outside their RoE
   # authorized time window, once the window opens (docs/security/roe-machine-enforcement.md).
   time-window-resumer:
-    image: ghcr.io/bittersecurity/decepticon-langgraph:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-langgraph:${DECEPTICON_VERSION:-latest}
     command: ["python", "-m", "decepticon.cli", "time-window-resume", "--watch", "--url", "http://langgraph:2024"]
     environment:
       - DECEPTICON_SKIP_BOOT=1
@@ -555,7 +572,7 @@ services:
     restart: unless-stopped
 
   cli:
-    image: ghcr.io/bittersecurity/decepticon-cli:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-cli:${DECEPTICON_VERSION:-latest}
     build:
       context: .
       dockerfile: containers/cli.Dockerfile
@@ -615,7 +632,7 @@ services:
   # `ops_start("c2-havoc")` once that workload ships.
   # Agent connects via: sliver-client (pre-installed in sandbox)
   c2-sliver:
-    image: ghcr.io/bittersecurity/decepticon-c2-sliver:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-c2-sliver:${DECEPTICON_VERSION:-latest}
     # Multi-arch image — see decepticon-sandbox above for the same notes.
     build:
       context: .
@@ -655,7 +672,7 @@ services:
   #   - OTEL_SERVICE_NAME=decepticon
 
   skillogy:
-    image: ghcr.io/bittersecurity/decepticon-skillogy:${DECEPTICON_VERSION:-latest}
+    image: ${DECEPTICON_IMAGE_REGISTRY:-ghcr.io/pthomp}/decepticon-skillogy:${DECEPTICON_VERSION:-latest}
     build:
       context: .
       dockerfile: containers/skillogy.Dockerfile
