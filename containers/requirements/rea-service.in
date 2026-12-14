@@ -1,0 +1,2 @@
+# REA MCP service venv (containers/rea.Dockerfile, Ubuntu 24.04 python3).
+fastmcp==4.0.11

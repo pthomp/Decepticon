@@ -1,0 +1,5 @@
+# Sandbox HTTP daemon (containers/sandbox.Dockerfile). Regenerate the .txt with
+# scripts/lock-container-requirements.sh; never edit it by hand.
+fastapi>=0.115.0
+uvicorn>=0.30.0
+deepagents>=0.5.0
