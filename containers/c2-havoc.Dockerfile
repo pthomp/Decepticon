@@ -12,8 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Pinned to a reviewed commit, not the moving main branch. To upgrade, review
 # the diff and bump HAVOC_COMMIT.
 ARG HAVOC_COMMIT=c84f7755a8b1c0f737576bdd3a0e982a296012f1
-RUN git init -q /opt/havoc-src \
-    && cd /opt/havoc-src \
+WORKDIR /opt/havoc-src
+RUN git init -q \
     && git remote add origin https://github.com/HavocFramework/Havoc.git \
     && git fetch -q --depth=1 origin "$HAVOC_COMMIT" \
     && git checkout -q --detach FETCH_HEAD \

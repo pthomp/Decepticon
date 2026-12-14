@@ -1,8 +1,13 @@
 {
   "name": "decepticon-rea-runtime",
   "private": true,
-  "description": "Pins rea-agents and its full dependency tree for containers/rea.Dockerfile (npm ci).",
+  "description": "Pins rea-agents and its full dependency tree for containers/rea.Dockerfile (npm ci). Overrides lift same-major dependencies to their patched releases.",
   "dependencies": {
     "rea-agents": "6.3.0"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "ws": "8.23.0",
+    "isomorphic-git": "1.38.8"
   }
 }
