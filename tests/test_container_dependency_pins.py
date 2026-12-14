@@ -10,6 +10,7 @@ files; npm ci checks each tarball's integrity.
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -77,7 +78,13 @@ def test_lock_files_pin_every_package_with_hashes(lock: Path) -> None:
 def test_npm_lockfiles_carry_integrity(lock: str) -> None:
     import json
 
-    packages = json.loads((ROOT / lock / "package-lock.json").read_text())["packages"]
+    lockfile = ROOT / lock / "package-lock.json"
+    # On disk is not enough: an ignored lockfile never reaches the build.
+    tracked = subprocess.run(
+        ["git", "ls-files", "--error-unmatch", str(lockfile)], cwd=ROOT, capture_output=True
+    )
+    assert tracked.returncode == 0, f"{lockfile} is not committed"
+    packages = json.loads(lockfile.read_text())["packages"]
     for key, meta in packages.items():
         if key:
             assert meta.get("integrity", "").startswith("sha512-"), f"{lock}: {key}"
