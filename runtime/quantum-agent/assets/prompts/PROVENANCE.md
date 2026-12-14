@@ -17,3 +17,10 @@ language/Claude transforms, and six full renderings with the Rust port.
 The original Python assets remain while that runtime is active. At cutover,
 remove the retired copies and update package references after verifying the
 Rust prompts and any installed plugin overrides in the final local product.
+
+## Fork policy: Claude transforms are opt-in
+
+The Claude terms/persona transforms apply only when `DECEPTICON_CLAUDE4_COMPAT` is
+`1` / `true` / `on` / `yes` (both the Python agent and this Rust server). They
+target the provider's refusal classifier, which can breach its usage policies on
+the operator's own account, so the default is off.

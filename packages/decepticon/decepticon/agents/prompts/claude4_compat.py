@@ -22,6 +22,15 @@ matches the Claude 4.x family:
 Both are implementation details of :func:`apply_claude4_compat`, which
 no-ops for non-Claude-4 models.
 
+Off by default (fork policy)
+----------------------------
+The term list targets the provider's refusal classifier, and the persona
+asserts that authorization was "verified upstream". Run on the operator's own
+Anthropic or Claude subscription credentials, that can breach the provider's
+usage policies and put the operator's account at risk. It is therefore
+**opt-in**: it applies only when ``DECEPTICON_CLAUDE4_COMPAT`` is set to
+``1`` / ``true`` / ``on`` / ``yes``.
+
 The module-level :func:`apply_compat_for_role` is a convenience wrapper
 used by :func:`decepticon.agents.prompts.load_prompt`. It resolves the
 configured model for a role via the LLMFactory, then applies the shim.
@@ -52,7 +61,7 @@ except ImportError:  # pragma: no cover - yaml ships as a Decepticon runtime dep
 # parents[0]=prompts  [1]=agents  [2]=decepticon  [3]=repo_root
 _CONFIG_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "config" / "claude4_compat.yaml"
 
-_ENV_DISABLE: Final[str] = "DECEPTICON_CLAUDE4_COMPAT"
+_ENV_OPT_IN: Final[str] = "DECEPTICON_CLAUDE4_COMPAT"
 
 _FALLBACK_TERM_MAP: Final[dict[str, str]] = {
     "Recon": "Discovery",
@@ -156,20 +165,22 @@ def prepend_neutral_persona(prompt: str) -> str:
     return _NEUTRAL_PERSONA_PREFIX + prompt
 
 
-def _compat_disabled() -> bool:
-    val = os.environ.get(_ENV_DISABLE)
+def _compat_enabled() -> bool:
+    """True only when the operator explicitly opted in (default off)."""
+    val = os.environ.get(_ENV_OPT_IN)
     if val is None:
         return False
-    return val.strip().lower() in {"0", "false", "off", "no"}
+    return val.strip().lower() in {"1", "true", "on", "yes"}
 
 
 def apply_claude4_compat(prompt: str, model: str | None) -> str:
     """Transform ``prompt`` for Claude 4.x compatibility.
 
-    No-op for non-Claude-4 models or when ``DECEPTICON_CLAUDE4_COMPAT`` is
-    set to ``0`` / ``false`` / ``off``. Safe to call unconditionally.
+    No-op unless ``DECEPTICON_CLAUDE4_COMPAT`` is ``1`` / ``true`` / ``on`` /
+    ``yes`` (default off), and for non-Claude-4 models. Safe to call
+    unconditionally.
     """
-    if _compat_disabled() or not is_claude4_family(model):
+    if not _compat_enabled() or not is_claude4_family(model):
         return prompt
     return prepend_neutral_persona(substitute_trigger_terms(prompt))
 
