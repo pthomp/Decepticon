@@ -170,7 +170,7 @@ def test_bhce_ingest_zip_runs_three_step_and_polls_until_terminal(
 
 def test_bhce_ingest_zip_missing_file(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_env(monkeypatch)
-    out = json.loads(bhce_ingest_zip.invoke({"path": "/no/such/path.zip"}))
+    out = json.loads(bhce_ingest_zip.invoke({"path": "/workspace/no/such/path.zip"}))
     assert "not a file" in out["error"]
 
 

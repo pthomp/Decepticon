@@ -16,12 +16,15 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
+
 
 def _json(data: Any) -> str:
     return json.dumps(data, indent=2, default=str, ensure_ascii=False)
 
 
 @tool
+@confine_paths("output_path")
 def export_engagement_zip(output_path: str = "") -> str:
     """Export the complete engagement as a portable ZIP bundle.
 
@@ -122,6 +125,7 @@ def export_engagement_zip(output_path: str = "") -> str:
 
 
 @tool
+@confine_paths("output_path")
 def export_engagement_markdown(output_path: str = "") -> str:
     """Export the engagement as a Markdown narrative report.
 
@@ -227,6 +231,7 @@ def export_engagement_markdown(output_path: str = "") -> str:
 
 
 @tool
+@confine_paths("zip_path")
 def import_engagement_zip(zip_path: str, target_workspace: str = "") -> str:
     """Import a previously exported engagement ZIP bundle.
 

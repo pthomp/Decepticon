@@ -21,6 +21,8 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
+
 
 def _json(data: Any) -> str:
     return json.dumps(data, indent=2, default=str, ensure_ascii=False)
@@ -114,6 +116,7 @@ def _partial_fingerprint(rule_id: str, uri: str, line: int) -> str:
 
 
 @tool
+@confine_paths("output_path")
 def generate_enhanced_sarif(output_path: str = "") -> str:
     """Generate an enhanced SARIF 2.1.0 report from engagement findings.
 

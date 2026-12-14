@@ -21,6 +21,8 @@ from typing import Any
 import httpx
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
+
 HAVOC_DEFAULT_HOST = "c2-havoc"
 HAVOC_DEFAULT_PORT = 40056
 HAVOC_DEFAULT_USER = "decepticon"
@@ -162,6 +164,7 @@ def havoc_create_listener(
 
 
 @tool
+@confine_paths("output_path")
 def havoc_generate_payload(
     listener_name: str,
     payload_type: str = "demon",

@@ -8,6 +8,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.reversing.binary import identify_binary
 from decepticon.tools.reversing.ghidra import (
     ghidra_analyze_binary,
@@ -27,6 +28,7 @@ def _json(data: Any) -> str:
 
 
 @tool
+@confine_paths("path")
 def bin_identify(path: str) -> str:
     """Parse a binary's header and return format, arch, bitness, NX/PIE, entry point."""
     info = identify_binary(path)
@@ -34,6 +36,7 @@ def bin_identify(path: str) -> str:
 
 
 @tool
+@confine_paths("path")
 def bin_strings(path: str, min_length: int = 5, category_filter: str = "") -> str:
     """Extract and classify strings from a binary.
 
@@ -64,6 +67,7 @@ def bin_strings(path: str, min_length: int = 5, category_filter: str = "") -> st
 
 
 @tool
+@confine_paths("path")
 def bin_packer(path: str) -> str:
     """Compute entropy and match packer signatures against a binary."""
     try:
@@ -74,6 +78,7 @@ def bin_packer(path: str) -> str:
 
 
 @tool
+@confine_paths("path")
 def bin_rop(path: str, max_length: int = 10, limit: int = 200, pattern_hex: str = "") -> str:
     """Scan for ROP gadgets (bytes ending in a RET opcode).
 

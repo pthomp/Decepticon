@@ -29,6 +29,7 @@ from langgraph.prebuilt import InjectedState
 from decepticon.middleware.kg_internal import ingest as scanner_adapters
 from decepticon.middleware.kg_internal.ingest import ingest as _ingest_dispatch
 from decepticon.middleware.kg_internal.store import KGStore
+from decepticon.tools._confine import confine_paths
 
 DEFAULT_KG_TOOLS = frozenset({"kg_record", "kg_ingest"})
 
@@ -140,6 +141,7 @@ def build_kg_tools(
     if "kg_ingest" in enabled_set:
 
         @tool
+        @confine_paths("path")
         def kg_ingest(
             scanner_kind: str,
             path: str,

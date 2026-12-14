@@ -20,6 +20,7 @@ from typing import Any
 
 from langchain_core.tools import tool
 
+from decepticon.tools._confine import confine_paths
 from decepticon.tools.defense.blue_cell import node_techniques
 from decepticon.tools.research._state import _json, _load
 from decepticon_core.types.kg import EdgeKind, KnowledgeGraph, NodeKind
@@ -224,6 +225,7 @@ def defense_brief(engagement_name: str = "Engagement") -> str:
 
 
 @tool
+@confine_paths("output_path")
 def export_attack_navigator(output_path: str, engagement_name: str = "Engagement") -> str:
     """Write an ATT&CK Navigator layer of the engagement's detection coverage.
 
