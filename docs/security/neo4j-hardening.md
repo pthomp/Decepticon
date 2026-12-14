@@ -5,12 +5,13 @@
 
 ## TL;DR
 
-The Decepticon `neo4j` container hosts the engagement knowledge graph
-and is **dual-homed across `sandbox-net` and `decepticon-net`** so the
-orchestrator on the management plane can read findings written by
-agents from inside the sandbox. That bridge is by design - but it also
-means Neo4j is the **shortest path** from a compromised sandbox into
-the management plane.
+The Decepticon `neo4j` container hosts the engagement knowledge graph.
+In this fork it is on **`decepticon-net` only** (ADR 0021): the sandbox has
+no route to it and no longer receives its password, because every KG read
+and write goes through LangGraph's `KGStore`. Upstream dual-homed it across
+`sandbox-net` and `decepticon-net`, which made Neo4j the shortest path from
+a compromised sandbox into the management plane. The controls below remain
+as defense in depth against attacker-influenced Cypher from the agent.
 
 This document explains the procedure-level controls that close that
 path and the defense-in-depth checks layered on top of them.

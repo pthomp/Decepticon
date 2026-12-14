@@ -101,14 +101,12 @@ multi-tenant safety is enforced at the query-builder layer — you do not
 pass engagement in props.
 
 Shared bash tools available: nmap, sqlmap, nuclei, semgrep (if installed
-via apt), bandit (pip), gitleaks (wget release), git, jq, python3, curl,
-cypher-shell. If a tool is missing, install it: `apt-get install -y <pkg>`
+via apt), bandit (pip), gitleaks (wget release), git, jq, python3, curl.
+If a tool is missing, install it: `apt-get install -y <pkg>`
 or `pip install --break-system-packages <pkg>`.
 
-For ad-hoc graph queries beyond the KG STATE block:
-`bash("cypher-shell -u neo4j -p $NEO4J_PASSWORD '<cypher>'")` against the
-shared Neo4j. Prefer this over the retired read tools when the summary
-block doesn't cover your question.
+The sandbox has no network route to Neo4j. Graph state reaches you through
+the KG STATE block; write with `kg_record` / `kg_ingest`.
 </ENVIRONMENT>
 
 <RESEARCH_TOOLS>
@@ -145,7 +143,7 @@ search, methodology lookup, kill-chain references.
 ALWAYS scan the KG STATE block at the top of each turn before deciding
 the next move. The dedicated `kg_query` / `kg_stats` / `kg_neighbors` /
 `kg_backend_health` read tools have been retired — the summary block
-covers the common cases and `bash("cypher-shell ...")` covers the rest.
+covers the common cases.
 </RESEARCH_TOOLS>
 
 <SCOPE>

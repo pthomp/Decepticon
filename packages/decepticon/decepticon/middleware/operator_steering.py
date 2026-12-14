@@ -2,7 +2,7 @@
 
 Allows operators to inject guidance, reprioritize objectives, add exclusions,
 or provide hints without killing and restarting the run.  Guidance is written
-to ``workspace/<slug>/guidance/inbox.jsonl`` (by the CLI ``/guide`` command or
+to ``$DECEPTICON_GUIDANCE_DIR/inbox.jsonl`` (by the CLI ``/guide`` command or
 the web dashboard) and drained by this middleware at the start of each agent
 turn.
 
@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from pathlib import Path
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import SystemMessage
+
+from decepticon.guidance_paths import guidance_dir
 
 log = logging.getLogger(__name__)
 
@@ -52,10 +53,8 @@ class OperatorSteeringMiddleware(AgentMiddleware):
 
     @property
     def guidance_dir(self) -> Path | None:
-        ws = os.environ.get("DECEPTICON_WORKSPACE_PATH")
-        if not ws:
-            return None
-        return Path(ws) / "guidance"
+        # Never the sandbox-shared workspace: see decepticon.guidance_paths.
+        return guidance_dir()
 
     @property
     def inbox_path(self) -> Path | None:

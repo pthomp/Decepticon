@@ -21,6 +21,8 @@ from urllib.parse import parse_qs, urlparse
 
 from langchain_core.tools import tool
 
+from decepticon.guidance_paths import guidance_dir
+
 
 def _json(data: Any) -> str:
     return json.dumps(data, indent=2, default=str, ensure_ascii=False)
@@ -71,13 +73,21 @@ class ViewerHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path == "/api/steer":
-            # Live steering from viewer
+            # Same token check as GET: without it any page open in the
+            # operator's browser could POST orders here (CORS is "*").
+            if self.auth_token and parse_qs(parsed.query).get("token", [""])[0] != self.auth_token:
+                self._respond(401, {"error": "unauthorized"})
+                return
+            guidance = guidance_dir()
+            if guidance is None:
+                self._respond(503, {"error": "operator steering is not configured"})
+                return
             content_len = int(self.headers.get("Content-Length", 0))
             body = self.rfile.read(content_len).decode("utf-8")
             try:
                 msg = json.loads(body)
                 # Write to guidance inbox
-                inbox = self.workspace / "guidance" / "inbox.jsonl"
+                inbox = guidance / "inbox.jsonl"
                 inbox.parent.mkdir(parents=True, exist_ok=True)
                 with open(inbox, "a", encoding="utf-8") as f:
                     msg["timestamp"] = time.time()

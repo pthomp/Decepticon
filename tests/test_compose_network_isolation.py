@@ -37,11 +37,13 @@ Invariants
    the contributor's LAN. The existing compose already follows this
    convention; the test fences it.
 
-5. **Dual-homed services are explicitly allowlisted.** Today
-   ``neo4j`` and ``langgraph`` are intentionally on both networks.
-   Adding a third forces an explicit update to ``DUAL_HOMED_SERVICES``
-   below, which is what we want — silent additions are how an
-   isolation boundary erodes.
+5. **Dual-homed services are explicitly allowlisted.** Today only
+   ``sandbox-relay`` is on both networks (ADR 0021): it forwards fixed
+   ports from LangGraph to sandbox-net and refuses every other caller.
+   ``langgraph`` and ``neo4j`` must stay off sandbox-net so the sandbox
+   cannot reach the LangGraph API or the KG database. Adding a service
+   forces an explicit update to ``DUAL_HOMED_SERVICES`` below, which is
+   what we want — silent additions are how an isolation boundary erodes.
 
 If you are extending the compose file and one of these assertions
 fires, the message points at the invariant being violated and what to
@@ -80,10 +82,12 @@ OPERATIONAL_ONLY: frozenset[str] = frozenset(
 # requires an ADR + a deliberate update here.
 DUAL_HOMED_SERVICES: frozenset[str] = frozenset(
     {
-        "neo4j",
-        "langgraph",
+        "sandbox-relay",
     }
 )
+
+# Control-plane services the sandbox must not be able to reach (ADR 0021).
+NEVER_ON_SANDBOX_NET: frozenset[str] = frozenset({"langgraph", "neo4j", "litellm", "postgres"})
 
 # The only services permitted to mount the host docker socket. `cli` needs
 # it for the /blue slash command, which shells out to `docker compose`
@@ -383,3 +387,26 @@ def test_dual_homed_services_are_allowlisted():
             "missing network membership."
         )
     assert not msgs, "\n\n".join(msgs)
+
+
+def test_control_plane_services_stay_off_sandbox_net():
+    services = _rendered_compose()["services"]
+    leaked = sorted(
+        name
+        for name in NEVER_ON_SANDBOX_NET
+        if name in services and SANDBOX_NET in _service_networks(services[name])
+    )
+    assert not leaked, f"control-plane services on {SANDBOX_NET}: {leaked} (see ADR 0021)"
+
+
+def test_sandbox_gets_no_neo4j_credentials():
+    env = _rendered_compose()["services"]["sandbox"].get("environment") or {}
+    keys = env.keys() if isinstance(env, dict) else [e.split("=", 1)[0] for e in env]
+    assert not [k for k in keys if "NEO4J" in k.upper()]
+
+
+def test_relay_accepts_only_langgraph():
+    env = _rendered_compose()["services"]["sandbox-relay"].get("environment") or {}
+    if not isinstance(env, dict):
+        env = dict(e.split("=", 1) for e in env)
+    assert env.get("DECEPTICON_RELAY_ALLOW") == "langgraph"
