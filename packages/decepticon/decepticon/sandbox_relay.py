@@ -120,8 +120,8 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
         while data := await reader.read(_CHUNK):
             writer.write(data)
             await writer.drain()
-    except (ConnectionError, OSError):
-        pass
+    except (ConnectionError, OSError) as exc:
+        log.debug("pipe terminated due to connection/socket error: %s", exc)
     finally:
         try:
             writer.close()
