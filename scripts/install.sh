@@ -278,11 +278,11 @@ download_files() {
 verify_config_manifest() {
     local install_dir="$1"
     if [[ "$DECEPTICON_VERSION" == "latest" || "$DECEPTICON_VERSION" == "stable" ]]; then
-        # resolve_version's fallback path. No release tag → no manifest.
-        # We already abort the launcher download in that branch, so this
-        # path is only hit when someone runs the installer with branch-
-        # tracking on a fresh repo; verification stays opt-out.
-        warn "No release tag resolved — skipping config manifest verification."
+        # resolve_version's fallback path. No release tag → no manifest, so
+        # nothing to verify against. Fail closed unless explicitly skipped.
+        error "No release tag resolved — cannot verify configuration files."
+        [[ "${DECEPTICON_SKIP_VERIFY:-}" == "1" ]] || exit 1
+        warn "Skipping config manifest verification (DECEPTICON_SKIP_VERIFY=1)."
         return
     fi
     local manifest_url="$RELEASE_BASE/v${DECEPTICON_VERSION}/config-checksums.txt"
@@ -297,7 +297,19 @@ verify_config_manifest() {
         return
     fi
     info "Verifying configuration files against release manifest..."
-    while IFS=' ' read -r expected _ path; do
+    # Every file the installer downloads must be covered by the manifest.
+    local required
+    for required in docker-compose.yml config/litellm.yaml; do
+        if ! awk -v p="$required" '{sub(/^\*/, "", $2)} $2 == p {found=1} END {exit !found}' "$manifest"; then
+            error "Release manifest has no checksum for $required — refusing to install."
+            exit 1
+        fi
+    done
+    # sha256sum lines are "<hex>  <path>" (or "<hex> *<path>"). Read two
+    # fields: upstream read three, which left path empty on every line and
+    # silently skipped all verification.
+    while read -r expected path; do
+        path="${path#\*}"
         [[ -z "$expected" || -z "$path" ]] && continue
         # path is whatever the release job recorded (e.g. "docker-compose.yml",
         # "config/litellm.yaml", ".env.example"). Resolve relative to install_dir.

@@ -85,7 +85,7 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 		// Full upgrade flow — shared with the launch-time interactive
 		// prompt so behavior stays consistent between the two paths.
 		if err := updater.ApplyUpdate(release, ref); err != nil {
-			ui.Warning(err.Error())
+			return fmt.Errorf("update failed: %w", err)
 		}
 	} else {
 		// --force: re-sync config + re-pull images without bumping the
@@ -99,7 +99,8 @@ func runUpdate(cmd *cobra.Command, args []string) error {
 			syncRelease = nil
 		}
 		if err := updater.SyncConfigFiles(ref, syncRelease); err != nil {
-			ui.Warning("Config sync: " + err.Error())
+			// Fail closed: do not pull images for a config we could not verify.
+			return fmt.Errorf("config sync: %w", err)
 		}
 		c := compose.New()
 		targetVersion := strings.TrimPrefix(release.TagName, "v")

@@ -1,6 +1,8 @@
 package updater
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -385,7 +387,13 @@ func TestSelfUpdate_WritesAndRenames(t *testing.T) {
 	// Verify that on a successful download the binary is written to
 	// execPath and the .tmp file is removed.
 	binaryContent := []byte("fake binary content for testing")
+	assetName := fmt.Sprintf("decepticon-%s-%s", runtime.GOOS, runtime.GOARCH)
+	sum := sha256.Sum256(binaryContent)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/checksums.txt" {
+			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(sum[:]), assetName)
+			return
+		}
 		w.Write(binaryContent)
 	}))
 	defer server.Close()
@@ -403,10 +411,12 @@ func TestSelfUpdate_WritesAndRenames(t *testing.T) {
 	executableFn = func() (string, error) { return fakeBin, nil }
 	t.Cleanup(func() { executableFn = orig })
 
-	assetName := fmt.Sprintf("decepticon-%s-%s", runtime.GOOS, runtime.GOARCH)
 	release := &Release{
 		TagName: "v9.9.9",
-		Assets:  []Asset{{Name: assetName, BrowserDownloadURL: server.URL + "/binary"}},
+		Assets: []Asset{
+			{Name: assetName, BrowserDownloadURL: server.URL + "/binary"},
+			{Name: BinaryChecksumsAsset, BrowserDownloadURL: server.URL + "/checksums.txt"},
+		},
 	}
 	if err := SelfUpdate(release); err != nil {
 		t.Fatalf("SelfUpdate: %v", err)
@@ -522,20 +532,142 @@ func TestWriteVersion_NoPrefix(t *testing.T) {
 
 // ---- ApplyUpdate ----
 
-func TestApplyUpdate_SelfUpdateErrorPropagates(t *testing.T) {
-	// SyncConfigFiles and compose.Pull failures are downgraded to warnings;
-	// only SelfUpdate failure is returned as an error. A release with no
-	// asset for the current platform forces SelfUpdate to fail so we can
-	// verify the error is propagated and labelled correctly.
+func TestApplyUpdate_UnverifiableConfigAbortsBeforeAnythingChanges(t *testing.T) {
+	// A release without config-checksums.txt must stop the update at the
+	// config step: no image pull, no binary swap.
+	t.Setenv("DECEPTICON_HOME", t.TempDir())
+	t.Setenv(AllowUnverifiedEnv, "")
 	release := &Release{
 		TagName: "v9.9.9",
 		Assets:  []Asset{{Name: "decepticon-plan9-mips", BrowserDownloadURL: "http://localhost/plan9"}},
 	}
 	err := ApplyUpdate(release, "v9.9.9")
 	if err == nil {
-		t.Fatal("ApplyUpdate with failing SelfUpdate: expected error, got nil")
+		t.Fatal("ApplyUpdate without a config manifest: expected error, got nil")
 	}
-	if !strings.Contains(err.Error(), "binary update") {
-		t.Errorf("error %q should contain 'binary update'", err)
+	if !strings.Contains(err.Error(), "config sync") || !strings.Contains(err.Error(), ConfigManifestAsset) {
+		t.Errorf("error %q should name the config sync and %s", err, ConfigManifestAsset)
+	}
+}
+
+// ---- fail-closed verification (fork hardening, fix 7) ----
+
+func TestSelfUpdate_RefusesReleaseWithoutChecksums(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("unverifiable binary"))
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	fakeBin := filepath.Join(dir, "decepticon")
+	if err := os.WriteFile(fakeBin, []byte("current"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := executableFn
+	executableFn = func() (string, error) { return fakeBin, nil }
+	t.Cleanup(func() { executableFn = orig })
+
+	assetName := fmt.Sprintf("decepticon-%s-%s", runtime.GOOS, runtime.GOARCH)
+	release := &Release{TagName: "v9.9.9", Assets: []Asset{{Name: assetName, BrowserDownloadURL: server.URL + "/binary"}}}
+	if err := SelfUpdate(release); err == nil || !strings.Contains(err.Error(), BinaryChecksumsAsset) {
+		t.Fatalf("SelfUpdate without %s: err = %v, want refusal", BinaryChecksumsAsset, err)
+	}
+	if got, _ := os.ReadFile(fakeBin); string(got) != "current" {
+		t.Errorf("binary replaced despite refusal: %q", got)
+	}
+	if _, err := os.Stat(fakeBin + ".tmp"); !os.IsNotExist(err) {
+		t.Error("unverified download left on disk")
+	}
+}
+
+func TestSelfUpdate_RefusesChecksumMismatch(t *testing.T) {
+	assetName := fmt.Sprintf("decepticon-%s-%s", runtime.GOOS, runtime.GOARCH)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/checksums.txt" {
+			fmt.Fprintf(w, "%s  %s\n", strings.Repeat("0", 64), assetName)
+			return
+		}
+		w.Write([]byte("tampered binary"))
+	}))
+	defer server.Close()
+
+	fakeBin := filepath.Join(t.TempDir(), "decepticon")
+	if err := os.WriteFile(fakeBin, []byte("current"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := executableFn
+	executableFn = func() (string, error) { return fakeBin, nil }
+	t.Cleanup(func() { executableFn = orig })
+
+	release := &Release{TagName: "v9.9.9", Assets: []Asset{
+		{Name: assetName, BrowserDownloadURL: server.URL + "/binary"},
+		{Name: BinaryChecksumsAsset, BrowserDownloadURL: server.URL + "/checksums.txt"},
+	}}
+	if err := SelfUpdate(release); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+		t.Fatalf("err = %v, want checksum mismatch", err)
+	}
+	if got, _ := os.ReadFile(fakeBin); string(got) != "current" {
+		t.Errorf("binary replaced despite mismatch: %q", got)
+	}
+}
+
+func TestFetchManifest_RejectsEmptyManifest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer server.Close()
+	release := &Release{TagName: "v9.9.9", Assets: []Asset{{Name: ConfigManifestAsset, BrowserDownloadURL: server.URL}}}
+	if _, err := fetchManifest(&http.Client{}, release, ConfigManifestAsset); err == nil {
+		t.Fatal("empty manifest accepted")
+	}
+}
+
+func TestSyncConfigFiles_BranchModeNeedsExplicitOptIn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("DECEPTICON_HOME", home)
+	t.Setenv(AllowUnverifiedEnv, "")
+	err := SyncConfigFiles("main", nil)
+	if err == nil || !strings.Contains(err.Error(), AllowUnverifiedEnv) {
+		t.Fatalf("branch sync without opt-in: err = %v, want refusal naming %s", err, AllowUnverifiedEnv)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, "docker-compose.yml")); !os.IsNotExist(statErr) {
+		t.Error("compose file written despite refusal")
+	}
+}
+
+func TestAllowUnverifiedSync_ReadsEnvFileToo(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("DECEPTICON_HOME", home)
+	t.Setenv(AllowUnverifiedEnv, "")
+	if allowUnverifiedSync() {
+		t.Fatal("allowed with no setting")
+	}
+	if err := os.WriteFile(filepath.Join(home, ".env"), []byte(AllowUnverifiedEnv+"=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !allowUnverifiedSync() {
+		t.Fatal(".env opt-in ignored")
+	}
+	t.Setenv(AllowUnverifiedEnv, "0")
+	if allowUnverifiedSync() {
+		t.Fatal("process env 0 should win over .env")
+	}
+}
+
+func TestFetchReleaseByTag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases/tags/v1.2.3" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		json.NewEncoder(w).Encode(Release{TagName: "v1.2.3"})
+	}))
+	defer srv.Close()
+	defer withAPIBaseURL(srv.URL)()
+
+	release, err := FetchReleaseByTag("v1.2.3")
+	if err != nil || release.TagName != "v1.2.3" {
+		t.Fatalf("FetchReleaseByTag = %+v, %v", release, err)
+	}
+	if _, err := FetchReleaseByTag("v0.0.1"); err == nil {
+		t.Fatal("missing release accepted")
 	}
 }

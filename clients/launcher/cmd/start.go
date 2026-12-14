@@ -272,16 +272,20 @@ func runStartMode(cmd *cobra.Command, args []string, existingEngagement string, 
 	if _, err := os.Stat(composePath); os.IsNotExist(err) {
 		// Use installed version tag; fall back to branch for dev builds
 		ref := "v" + version
+		var release *updater.Release
 		if version == "dev" || version == "" {
+			// A branch has no release manifest: SyncConfigFiles refuses it
+			// unless DECEPTICON_ALLOW_UNVERIFIED_SYNC=1.
 			ref = config.Get(env, "DECEPTICON_BRANCH", "main")
+		} else {
+			// Verify against the installed version's release manifest.
+			var err error
+			if release, err = updater.FetchReleaseByTag(ref); err != nil {
+				return fmt.Errorf("sync config: %w", err)
+			}
 		}
 		ui.Info("Downloading configuration files...")
-		// release == nil here: this branch only triggers when compose
-		// files are missing on launch (e.g. user wiped ~/.decepticon), so
-		// we lack the prefetched Release object that ApplyUpdate carries.
-		// SyncConfigFiles falls back to unverified download with a
-		// warning — the install.sh path is the verified-by-default entry.
-		if err := updater.SyncConfigFiles(ref, nil); err != nil {
+		if err := updater.SyncConfigFiles(ref, release); err != nil {
 			return fmt.Errorf("sync config: %w", err)
 		}
 	}
